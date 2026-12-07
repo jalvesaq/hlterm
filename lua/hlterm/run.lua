@@ -2,6 +2,7 @@ local M = {}
 local jobs = {}
 local term_buf = {}
 local app_pane = {}
+local tmux_37 = nil
 local config = require("hlterm.config").get_config()
 local ftopt = require("hlterm.config").get_ft_opts()
 local quartolng = require("hlterm.quarto").get_language
@@ -37,8 +38,17 @@ local function down(ft)
     end
 end
 
+local function set_tmux_37()
+    if tmux_37 == nil then
+        local tmux_version = vim.fn.system({ "tmux", "-V" })
+        tmux_version = tmux_version:match("tmux (.*)\n")
+        tmux_37 = tmux_version >= "3.7"
+    end
+end
+
 --- Run the interpreter in an external terminal with Tmux Session Management
 local function start_exterm(ft)
+    set_tmux_37()
     local tsname = "hlterm" .. ft
 
     -- Determine or create the tmux config file
@@ -139,6 +149,7 @@ local function start_tmux(ft)
         hlwarn("Cannot start interpreter because not inside a Tmux session.")
         return
     end
+    set_tmux_37()
 
     local tcmd = "tmux split-window -d -t " .. vim.env.TMUX_PANE .. ' -P -F "#{pane_id}" '
     if config.vsplit then
@@ -399,7 +410,27 @@ local function send_cmd_exterm(ft, txt)
     end
 
     vim.fn.system({ "tmux", "-L", "HlTerm", "set-buffer", txt .. "\r" })
-    vim.fn.system({ "tmux", "-L", "HlTerm", "paste-buffer", "-t", "hlterm" .. ft .. ".0" })
+
+    if tmux_37 then
+        vim.fn.system({
+            "tmux",
+            "-L",
+            "HlTerm",
+            "paste-buffer",
+            "-S",
+            "-t",
+            "hlterm" .. ft .. ".0",
+        })
+    else
+        vim.fn.system({
+            "tmux",
+            "-L",
+            "HlTerm",
+            "paste-buffer",
+            "-t",
+            "hlterm" .. ft .. ".0",
+        })
+    end
     if vim.v.shell_error ~= 0 then
         hlwarn('Failed to send command. Is "' .. ftopt[ft].app .. '" running?')
     end
@@ -410,7 +441,11 @@ end
 ---@param txt string Text to be sent
 local function send_cmd_tmux(ft, txt)
     vim.fn.system({ "tmux", "set-buffer", txt .. "\r" })
-    vim.fn.system({ "tmux", "paste-buffer", "-t", vim.trim(app_pane[ft]) })
+    if tmux_37 then
+        vim.fn.system({ "tmux", "paste-buffer", "-S", "-t", vim.trim(app_pane[ft]) })
+    else
+        vim.fn.system({ "tmux", "paste-buffer", "-t", vim.trim(app_pane[ft]) })
+    end
     if vim.v.shell_error ~= 0 then
         hlwarn('Failed to send command. Is "' .. ftopt[ft].app .. '" running?')
         app_pane[ft] = nil
